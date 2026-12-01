@@ -1,0 +1,174 @@
+{
+  "id": "relecture",
+  "version": "0.1.0",
+  "api": 1,
+  "squadron": ">=0.59.0",
+  "name": {
+    "en": "Review",
+    "fr": "Relecture"
+  },
+  "description": {
+    "en": "So that pull requests pass review in one round. Agents accept a review remark as debt with the relecture_dette tool, which creates its Jira ticket under the project's debt label; the panel lists the project's debt for the team review, and measures the round trips of the last merged pull requests on Bitbucket, before and after a date. A pre-review skill lets your agent review your branch with the team's rules before you open the pull request.",
+    "fr": "Pour que les PR passent la relecture en un seul tour. Les agents acceptent une remarque de relecture comme dette avec l’outil relecture_dette, qui crée son ticket Jira avec l’étiquette de dette du projet ; le panneau liste la dette du projet pour la revue en équipe, et mesure les allers-retours des dernières PR mergées sur Bitbucket, avant et après une date. Un skill de pré-relecture fait relire votre branche par votre agent avec les règles de l’équipe avant d’ouvrir la PR."
+  },
+  "logo": "logo.svg",
+  "wasm": "target/wasm32-wasip2/release/relecture.wasm",
+  "permissions": {
+    "exec": [
+      "git"
+    ]
+  },
+  "contributes": {
+    "skills": [
+      "skills/pre-relecture"
+    ],
+    "items": [
+      {
+        "slot": "agent.tools",
+        "id": "relecture",
+        "label": {
+          "en": "Review",
+          "fr": "Relecture"
+        },
+        "hint": {
+          "en": "The project's review debt and round trips",
+          "fr": "La dette de relecture et les allers-retours du projet"
+        },
+        "icon": "logo",
+        "words": [
+          "relecture",
+          "review",
+          "dette",
+          "debt",
+          "allers-retours",
+          "pull request"
+        ],
+        "action": {
+          "panel.open": "main"
+        }
+      },
+      {
+        "slot": "agent.menu",
+        "id": "pre-relecture",
+        "label": {
+          "en": "Pre-review my branch",
+          "fr": "Pré-relire ma branche"
+        },
+        "hint": {
+          "en": "Before opening the pull request, with the team's review rules",
+          "fr": "Avant d’ouvrir la PR, avec les règles de relecture de l’équipe"
+        },
+        "icon": "diff",
+        "action": {
+          "prompt.insert": "Use the relecture:pre-relecture skill to review my branch before I open its pull request."
+        }
+      }
+    ],
+    "panels": [
+      {
+        "id": "main",
+        "title": {
+          "en": "Review",
+          "fr": "Relecture"
+        },
+        "page": "panel/index.html"
+      }
+    ],
+    "accounts": {
+      "label": {
+        "en": "Jira sites and Bitbucket",
+        "fr": "Sites Jira et Bitbucket"
+      },
+      "check": true,
+      "fields": [
+        {
+          "id": "site",
+          "label": {
+            "en": "Site",
+            "fr": "Site"
+          },
+          "kind": "host",
+          "hint": {
+            "en": "company.atlassian.net for Jira, or api.bitbucket.org to measure the round trips",
+            "fr": "entreprise.atlassian.net pour Jira, ou api.bitbucket.org pour mesurer les allers-retours"
+          }
+        },
+        {
+          "id": "email",
+          "label": {
+            "en": "Email",
+            "fr": "E-mail"
+          },
+          "hint": {
+            "en": "Your Atlassian email",
+            "fr": "Votre e-mail Atlassian"
+          }
+        },
+        {
+          "id": "token",
+          "label": {
+            "en": "API token",
+            "fr": "Jeton d’API"
+          },
+          "kind": "secret",
+          "hint": {
+            "en": "Jira: an API token (not “with scopes”). Bitbucket: an API token with scopes, app Bitbucket, with the scopes below.",
+            "fr": "Jira : un jeton d’API (pas « avec des portées »). Bitbucket : un jeton d’API avec des portées, application Bitbucket, avec les portées ci-dessous."
+          },
+          "url": "https://id.atlassian.com/manage-profile/security/api-tokens",
+          "copy": [
+            "read:user:bitbucket",
+            "read:repository:bitbucket",
+            "read:pullrequest:bitbucket"
+          ]
+        }
+      ]
+    },
+    "tools": [
+      {
+        "name": "dette",
+        "description": "Accepts one pull request review remark as technical debt, once the team decided to keep it: creates a Jira ticket in the Jira project set for this Squadron project in the Review panel, with the project's debt label, and in its description the pull request link, the file and line, the remark, its severity and the reason. Answers the ticket key and URL. It does not reply in the pull request: post that reply yourself, with the ticket link, when the user asks. Call it once per remark: a second call creates a second ticket.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "pr": {
+              "type": "integer",
+              "description": "The pull request number."
+            },
+            "file": {
+              "type": "string",
+              "description": "The file of the remark, relative to the repository root, if it has one."
+            },
+            "line": {
+              "type": "integer",
+              "description": "The line of the remark in the pull request's version of the file, if it has one."
+            },
+            "remark": {
+              "type": "string",
+              "description": "The review remark, as the reviewer wrote it."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why the team accepts it as debt, in the team's words."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "bloquant",
+                "a_corriger",
+                "dette"
+              ],
+              "description": "The severity of the remark, as in the review rules."
+            }
+          },
+          "required": [
+            "pr",
+            "remark",
+            "reason",
+            "severity"
+          ]
+        }
+      }
+    ]
+  }
+}
