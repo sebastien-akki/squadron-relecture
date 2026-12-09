@@ -1,8 +1,8 @@
 {
   "id": "relecture",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 1,
-  "squadron": ">=0.59.0",
+  "squadron": ">=0.75.0",
   "name": {
     "en": "Review",
     "fr": "Relecture"
@@ -127,13 +127,17 @@
     "tools": [
       {
         "name": "dette",
-        "description": "Accepts one pull request review remark as technical debt, once the team decided to keep it: creates a Jira ticket in the Jira project set for this Squadron project in the Review panel, with the project's debt label, and in its description the pull request link, the file and line, the remark, its severity and the reason. Answers the ticket key and URL. It does not reply in the pull request: post that reply yourself, with the ticket link, when the user asks. Call it once per remark: a second call creates a second ticket.",
+        "description": "Accepts one pull request review remark as technical debt, once the team decided to keep it: creates a Jira ticket in the Jira project set for this Squadron project in the Review panel, with the project's debt label, and in its description the link to the pull request (to the review thread when given), the file and line, the remark, its severity and the reason. Read the thread first with read_pull_comments: pass its id as thread, and take its remark, file and line from it. Answers the ticket key and URL, and a reply to post on the thread when the user asks: it posts nothing itself. Call it once per remark: a second call creates a second ticket.",
         "input": {
           "type": "object",
           "properties": {
             "pr": {
               "type": "integer",
               "description": "The pull request number."
+            },
+            "thread": {
+              "type": "string",
+              "description": "The id of the review thread the remark comes from, as read_pull_comments gives it."
             },
             "file": {
               "type": "string",
