@@ -1,3 +1,8 @@
+## 0.3.0 · 2026-12-09
+
+- Follows Squadron's language (Settings › Preferences) everywhere, including the Jira tickets relecture_dette writes before the panel was ever opened, and switches as soon as you change it.
+- Needs Squadron 0.86.0 or later.
+
 ## 0.2.0 · 2026-12-09
 
 - The panel follows Squadron's design: the debt and the round trips on one dense page, the Jira project and label behind Edit, empty, loading and error states, and keyboard shortcuts (/ J K X ↵ R M Esc).

@@ -1,3 +1,8 @@
+## 0.3.0 · 2026-12-09
+
+- Suit la langue de Squadron (Réglages › Préférences) partout, y compris dans les tickets Jira que relecture_dette écrit avant toute ouverture du panneau, et change dès que vous la modifiez.
+- Nécessite Squadron 0.86.0 ou plus récent.
+
 ## 0.2.0 · 2026-12-09
 
 - Le panneau suit le design de Squadron : la dette et les allers-retours sur une seule page dense, le projet Jira et l’étiquette derrière Modifier, des états vide, chargement et erreur, et des raccourcis clavier (/ J K X ↵ R M Échap).

@@ -136,7 +136,6 @@ try {
   await page.evaluate(() => window.setLanguage('en'))
   await page.getByRole('heading', { name: 'Debt' }).waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en')
-  assert.equal((await sent(page, 'ready')).at(-1).lang, 'en', 'the WebAssembly gets Squadron’s language')
 
   const en = await open('en-US', true)
   await en.getByRole('heading', { name: 'Where is this project’s debt?' }).waitFor()

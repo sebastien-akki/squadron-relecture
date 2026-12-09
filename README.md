@@ -38,7 +38,7 @@ So that pull requests pass review in one round: the team decides together which 
 - **The tool `relecture_dette`** for agents, which Claude Code asks you to allow at each call, and **the skill `relecture:pre-relecture`**.
 - **Your message to the agent** (Ask the agent to fix) and **the Save dialog** (CSV), only when you click them.
 
-It keeps each project's settings and its last measure in its state. It needs Squadron 0.75.0 or later.
+It keeps each project's settings and its last measure in its state. It speaks Squadron’s language and needs Squadron 0.86.0 or later.
 
 ## Build and test
 
