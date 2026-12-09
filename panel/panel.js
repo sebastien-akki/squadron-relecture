@@ -1,8 +1,8 @@
 const me = Math.random().toString(36).slice(2)
-// Before Squadron 0.86, squadron.language never calls back: the system's language stands in until it does.
+// squadron.lang is null until Squadron's first message: the system's language stands in until then.
 let lang = [...(navigator.languages ?? []), navigator.language, 'en'].map((l) => (l || '').slice(0, 2).toLowerCase()).find((l) => l === 'en' || l === 'fr')
 let fr, locale, T
-const send = (type, extra = {}) => squadron.send({ ...extra, type, to: me, lang })
+const send = (type, extra = {}) => squadron.send({ ...extra, type, to: me })
 
 const many = (n, one, more) => (n > 1 || (!fr && n === 0) ? more : one)
 const TEXTS = {
@@ -465,7 +465,6 @@ squadron.language?.((l) => {
   if (l === lang || !TEXTS[l]) return
   speak(l)
   render()
-  send('ready')
 })
 
 render()

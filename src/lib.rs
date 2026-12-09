@@ -5,7 +5,7 @@ use squadron_extension_api::{Account, Agent, Extension, Request, host, squadron_
 struct Relecture;
 
 fn en() -> bool {
-    !cfg!(test) && host::state_get("lang").as_deref() != Some("fr")
+    !cfg!(test) && host::lang() != "fr"
 }
 
 macro_rules! t {
@@ -541,12 +541,7 @@ fn store(project: &str, m: &Value) -> Result<Config, String> {
 
 fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
     Ok(match kind {
-        "ready" => {
-            if let Some(lang) = m["lang"].as_str() {
-                host::state_set("lang", Some(if lang.starts_with("fr") { "fr" } else { "en" }));
-            }
-            view(agent, &config(&agent.project))
-        }
+        "ready" => view(agent, &config(&agent.project)),
         "save" => view(agent, &store(&agent.project, m)?),
         "debts" => debts(&config(&agent.project), m["month"].as_str().unwrap_or_default())?,
         "measure" => measure(agent, &store(&agent.project, m)?)?,
