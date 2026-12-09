@@ -5,7 +5,7 @@ use squadron_extension_api::{Account, Agent, Extension, Request, host, squadron_
 struct Relecture;
 
 fn en() -> bool {
-    !cfg!(test) && host::state_get("lang").as_deref() == Some("en")
+    !cfg!(test) && host::state_get("lang").as_deref() != Some("fr")
 }
 
 macro_rules! t {
@@ -97,7 +97,6 @@ fn why(status: u16, body: &Value) -> String {
     if m.is_empty() { format!("Jira {status}") } else { format!("Jira {status}: {}", m.join(" ")) }
 }
 
-/// The account that sees the Jira project, and the project with its issue types.
 fn site(jira: &str) -> Result<(Account, Value), String> {
     let accounts = jira_accounts();
     if accounts.is_empty() {
@@ -144,7 +143,6 @@ fn debts(c: &Config, month: &str) -> Result<Value, String> {
     let (a, _) = site(&c.jira)?;
     let mut issues = Vec::new();
     let mut next = Value::Null;
-    // shortcut: stops at 500 tickets, plenty for a debt review; page further if a project ever passes it.
     while issues.len() < 500 {
         let mut body = json!({ "jql": q, "fields": ["summary", "status", "created"], "maxResults": 100 });
         if next.is_string() {
@@ -166,6 +164,7 @@ fn debts(c: &Config, month: &str) -> Result<Value, String> {
 struct Debt {
     pr: u64,
     url: Option<String>,
+    thread: Option<String>,
     file: String,
     line: Option<u64>,
     remark: String,
@@ -193,12 +192,12 @@ fn quoted(s: &str) -> Value {
     json!({ "type": "blockquote", "content": s.lines().filter(|l| !l.trim().is_empty()).map(|l| para(vec![plain(l)])).collect::<Vec<_>>() })
 }
 
-/// The fields of the Jira ticket of an accepted debt, its description in Atlassian Document Format.
 fn ticket(project: &str, kind: &str, label: &str, d: &Debt) -> Value {
     let pr = format!("#{}", d.pr);
-    let link = match &d.url {
-        Some(url) => marked(&pr, json!({ "type": "link", "attrs": { "href": url } })),
-        None => plain(&pr),
+    let link = match (&d.url, &d.thread) {
+        (Some(url), Some(thread)) => marked(&pr, json!({ "type": "link", "attrs": { "href": format!("{url}#comment-{thread}") } })),
+        (Some(url), None) => marked(&pr, json!({ "type": "link", "attrs": { "href": url } })),
+        _ => plain(&pr),
     };
     let mut content = vec![para(vec![strong(&t!("Pull request : ", "Pull request: ")), link])];
     if !d.file.is_empty() {
@@ -226,7 +225,6 @@ fn ticket(project: &str, kind: &str, label: &str, d: &Debt) -> Value {
     })
 }
 
-/// A task of the project: Task or Tâche when it has one, else its first standard type.
 fn issue_type(project: &Value) -> Option<String> {
     let types: Vec<&Value> = project["issueTypes"].as_array()?.iter().filter(|t| t["subtask"] != true).collect();
     types
@@ -236,7 +234,6 @@ fn issue_type(project: &Value) -> Option<String> {
         .and_then(|t| t["id"].as_str().map(String::from))
 }
 
-/// workspace/repository from an origin URL (ssh or https); None off Bitbucket.
 fn repo(s: &str) -> Option<(String, String)> {
     let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
     let i = s.find("bitbucket.org")?;
@@ -257,13 +254,18 @@ fn dette(agent: &Agent, input: &str) -> Result<String, String> {
     let i: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let c = config(&agent.project);
     if !valid_key(&c.jira) {
-        return Err("This project has no Jira key yet: ask the user to enter it in the Review panel (Relecture button), Project debt tab.".into());
+        return Err("This project has no Jira key yet: ask the user to enter it in the Review panel (Review button), Debt section.".into());
     }
     let pr = i["pr"].as_u64().or_else(|| i["pr"].as_str().and_then(|s| s.trim().trim_start_matches('#').parse().ok())).filter(|n| *n > 0).ok_or("Give the pull request number.")?;
     let text = |k: &str| i[k].as_str().unwrap_or_default().trim().to_string();
+    let thread = i["thread"].as_u64().map(|n| n.to_string()).unwrap_or_else(|| text("thread"));
+    if !thread.chars().all(|c| c.is_ascii_digit()) {
+        return Err("thread is the numeric id of the review thread, as read_pull_comments gives it.".into());
+    }
     let d = Debt {
         pr,
         url: origin(agent).map(|(ws, slug)| format!("https://bitbucket.org/{ws}/{slug}/pull-requests/{pr}")),
+        thread: (!thread.is_empty()).then_some(thread),
         file: text("file"),
         line: i["line"].as_u64().filter(|l| *l > 0),
         remark: text("remark"),
@@ -276,14 +278,22 @@ fn dette(agent: &Agent, input: &str) -> Result<String, String> {
     if !SEVERITIES.contains(&d.severity.as_str()) {
         return Err("severity is bloquant, a_corriger or dette.".into());
     }
-    let (a, project) = site(&c.jira)?;
+    let (a, project) = site(&c.jira).map_err(|_| {
+        if jira_accounts().is_empty() {
+            "The Review extension has no Jira account: ask the user to add one from the Review panel.".to_string()
+        } else {
+            format!("Jira project {} not found with the accounts of the Review extension.", c.jira)
+        }
+    })?;
     let kind = issue_type(&project).ok_or_else(|| format!("The Jira project {} has no issue type for a task.", c.jira))?;
     let (s, r) = call(&a, "POST", "3/issue", Some(json!({ "fields": ticket(&c.jira, &kind, &c.label, &d) })))?;
     if s != 201 {
         return Err(why(s, &r));
     }
     let key = r["key"].as_str().unwrap_or_default();
-    Ok(format!("Created {key} with the label {}: https://{}/browse/{key}", c.label, field(&a, "site")))
+    let url = format!("https://{}/browse/{key}", field(&a, "site"));
+    let on = d.thread.as_ref().map_or("the review thread".into(), |t| format!("review thread {t}"));
+    Ok(format!("Created {key} with the label {}: {url}\nWhen the user asks, reply on {on} with the ticket link, for example: \"Accepted as debt: {key} {url}\".", c.label))
 }
 
 fn who(user: &Value) -> &str {
@@ -294,8 +304,6 @@ fn when(e: &Value) -> Option<&str> {
     e["update"]["date"].as_str().or(e["comment"]["created_on"].as_str()).or(e["changes_requested"]["date"].as_str()).or(e["approval"]["date"].as_str())
 }
 
-/// Review comments, rounds and merge date of a pull request, from its Bitbucket activity.
-/// A round: comments or a change request by someone else than the author, then new commits pushed by the author.
 fn rounds(author: &str, activity: &[Value]) -> (u64, u64, Option<String>) {
     let mut events: Vec<(&str, &Value)> = activity.iter().filter_map(|e| Some((when(e)?, e))).collect();
     events.sort_by(|a, b| a.0.cmp(b.0));
@@ -323,7 +331,6 @@ fn rounds(author: &str, activity: &[Value]) -> (u64, u64, Option<String>) {
     (comments, rounds, merged)
 }
 
-/// Seconds since 1970 of a date as Bitbucket gives it, in UTC: 2026-11-20T10:11:12.345678+00:00.
 fn epoch(s: &str) -> Option<i64> {
     let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<i64>().ok());
     let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
@@ -373,7 +380,6 @@ fn group(name: &str, rows: &[&Value]) -> Value {
     json!({ "name": name, "count": rows.len(), "hours": stats(rows, "hours"), "comments": stats(rows, "comments"), "rounds": stats(rows, "rounds") })
 }
 
-/// All the pull requests, or those merged before the date and those merged on or after it.
 fn summary(rows: &[Value], split: &str) -> Vec<Value> {
     let all: Vec<&Value> = rows.iter().collect();
     if split.is_empty() {
@@ -423,7 +429,6 @@ fn measure(agent: &Agent, c: &Config) -> Result<Value, String> {
     prs.truncate(c.prs);
     let mut activity: Vec<Vec<Value>> = vec![Vec::new(); prs.len()];
     let mut todo: Vec<(usize, String)> = prs.iter().enumerate().map(|(i, p)| (i, format!("{base}/{}/activity?pagelen=50", p["id"]))).collect();
-    // shortcut: at most 10 pages (500 events) of activity per pull request; raise it if a review ever passes that.
     for _ in 0..10 {
         if todo.is_empty() {
             break;
@@ -449,8 +454,58 @@ fn measure(agent: &Agent, c: &Config) -> Result<Value, String> {
     Ok(rounds_view(&saved, &c.split))
 }
 
+fn saved_rounds(agent: &Agent) -> Value {
+    host::state_get(&format!("rounds:{}", agent.project)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn csv(rows: &[Value]) -> String {
+    const COLUMNS: [&str; 9] = ["id", "title", "author", "opened", "merged", "hours", "comments", "rounds", "url"];
+    let cell = |v: &Value| {
+        let mut s = match v {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            v => v.to_string(),
+        };
+        if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+            s.insert(0, '\'');
+        }
+        if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
+    };
+    let mut out = COLUMNS.join(",") + "\n";
+    for r in rows {
+        out += &COLUMNS.iter().map(|k| cell(&r[*k])).collect::<Vec<_>>().join(",");
+        out.push('\n');
+    }
+    out
+}
+
+fn export(agent: &Agent) -> Result<Value, String> {
+    let saved = saved_rounds(agent);
+    let rows = saved["rows"].as_array().filter(|r| !r.is_empty()).ok_or_else(|| t!("Mesurez d’abord les allers-retours.", "Measure the round trips first."))?;
+    let slug: String = saved["repo"].as_str().unwrap_or_default().rsplit('/').next().unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let name = if slug.is_empty() { "round-trips.csv".to_string() } else { format!("round-trips-{slug}.csv") };
+    host::save_as(&name, csv(rows).as_bytes())?;
+    Ok(json!({ "type": "exporting" }))
+}
+
+fn prompt(agent: &Agent, m: &Value) -> Result<Value, String> {
+    let c = config(&agent.project);
+    let keys: Vec<&str> = m["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| k.split_once('-').is_some_and(|(p, n)| p == c.jira && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))).collect();
+    if keys.is_empty() {
+        return Err(t!("Sélectionnez des tickets de {}.", "Select tickets of {}.", c.jira));
+    }
+    host::insert_prompt(&agent.id, &format!("Fix these review debt tickets: {}. Read each one in Jira first: it gives the pull request, the file, the remark and why the team accepted it. Then tell me which tickets can be closed.", keys.join(", ")));
+    Ok(json!({ "type": "inserted" }))
+}
+
+fn account(m: &Value) -> Result<Value, String> {
+    let values = if m["kind"] == "bitbucket" { json!({ "site": BITBUCKET }) } else { json!({}) };
+    host::open_account(None, &values.to_string())?;
+    Ok(json!({ "type": "account-form" }))
+}
+
 fn view(agent: &Agent, c: &Config) -> Value {
-    let saved: Value = host::state_get(&format!("rounds:{}", agent.project)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let saved = saved_rounds(agent);
     json!({
         "type": "config",
         "jira": c.jira,
@@ -495,22 +550,36 @@ fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
         "save" => view(agent, &store(&agent.project, m)?),
         "debts" => debts(&config(&agent.project), m["month"].as_str().unwrap_or_default())?,
         "measure" => measure(agent, &store(&agent.project, m)?)?,
+        "export" => export(agent)?,
+        "prompt" => prompt(agent, m)?,
+        "account" => account(m)?,
         _ => return Err(format!("Unknown request {kind}.")),
     })
 }
 
 impl Extension for Relecture {
     fn on_event(name: String, agent: Option<Agent>, data: String) {
-        if name != "panel.message" {
-            return;
-        }
         let data: Value = serde_json::from_str(&data).unwrap_or_default();
-        let m = &data["message"];
-        let Some(agent) = agent else { return };
-        let kind = m["type"].as_str().unwrap_or_default();
-        let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "message": e }));
-        reply["to"] = m["to"].clone();
-        host::panel_post("main", &reply.to_string());
+        match name.as_str() {
+            "panel.message" => {
+                let m = &data["message"];
+                let Some(agent) = agent else { return };
+                let kind = m["type"].as_str().unwrap_or_default();
+                let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "of": if kind == "export" { "export" } else { "" }, "message": e }));
+                reply["to"] = m["to"].clone();
+                host::panel_post("main", &reply.to_string());
+            }
+            "accounts.changed" => host::panel_post("main", &json!({ "type": "accounts" }).to_string()),
+            "file.saved" => {
+                let reply = match (data["path"].as_str(), data["error"].as_str()) {
+                    (Some(path), _) => json!({ "type": "saved", "path": path }),
+                    (_, Some(e)) => json!({ "type": "error", "of": "export", "message": e }),
+                    _ => return,
+                };
+                host::panel_post("main", &reply.to_string());
+            }
+            _ => {}
+        }
     }
 
     fn call_tool(name: String, input: String, agent: Option<Agent>) -> Result<String, String> {
@@ -584,6 +653,7 @@ mod tests {
         let d = Debt {
             pr: 42,
             url: Some("https://bitbucket.org/acme/boutique/pull-requests/42".into()),
+            thread: Some("731".into()),
             file: "src/Panier.php".into(),
             line: Some(87),
             remark: "Le total est recalculé à chaque ligne.\n\nSur un gros panier, c’est lent.".into(),
@@ -596,12 +666,14 @@ mod tests {
         assert_eq!(t["labels"], json!([LABEL]));
         assert_eq!(t["summary"], "Dette PR #42 : Le total est recalculé à chaque ligne.");
         let doc = t["description"].to_string();
-        assert!(doc.contains(r#"{"attrs":{"href":"https://bitbucket.org/acme/boutique/pull-requests/42"},"type":"link"}"#), "{doc}");
+        assert!(doc.contains(r#"{"attrs":{"href":"https://bitbucket.org/acme/boutique/pull-requests/42#comment-731"},"type":"link"}"#), "{doc}");
         assert!(doc.contains(r#""text":"src/Panier.php:87""#) && doc.contains("à corriger"));
         let quotes: Vec<&Value> = t["description"]["content"].as_array().unwrap().iter().filter(|b| b["type"] == "blockquote").collect();
         assert_eq!(quotes.len(), 2);
         assert_eq!(quotes[0]["content"].as_array().unwrap().len(), 2, "one paragraph per line, blank lines dropped");
-        let bare = ticket("RM", "1", LABEL, &Debt { url: None, file: String::new(), line: None, remark: "x".repeat(300), ..d });
+        let unthreaded = ticket("RM", "1", LABEL, &Debt { thread: None, url: d.url.clone(), file: String::new(), line: None, remark: "x".into(), reason: "y".into(), severity: "dette".into(), pr: 42 });
+        assert!(unthreaded["description"].to_string().contains(r#""href":"https://bitbucket.org/acme/boutique/pull-requests/42"}"#));
+        let bare = ticket("RM", "1", LABEL, &Debt { url: None, thread: None, file: String::new(), line: None, remark: "x".repeat(300), ..d });
         assert!(!bare["description"].to_string().contains("Fichier"));
         assert!(bare["description"].to_string().contains(r##""text":"#42""##));
         assert_eq!(bare["summary"].as_str().unwrap().chars().count(), "Dette PR #42 : ".chars().count() + 150);
@@ -691,5 +763,18 @@ mod tests {
         assert_eq!(split[0]["rounds"], json!({ "median": 3.0, "mean": 3.0 }));
         assert_eq!(split[1]["rounds"], json!({ "median": 0.5, "mean": 0.5 }));
         assert_eq!(summary(&[], "2026-11-15")[0]["hours"], Value::Null);
+    }
+
+    #[test]
+    fn writes_the_csv() {
+        let rows = [
+            json!({ "id": 42, "title": "Panier, \"remise\"", "author": "Alex Martin", "opened": "2026-11-09T10:00:00+00:00", "merged": "2026-11-11T10:00:00+00:00", "hours": 48.0, "comments": 1, "rounds": 1, "url": "https://bitbucket.org/acme/boutique/pull-requests/42" }),
+            json!({ "id": 43, "title": "=HYPERLINK(\"x\")", "author": "-Léa", "hours": 2.5 }),
+        ];
+        let lines: Vec<String> = csv(&rows).lines().map(String::from).collect();
+        assert_eq!(lines[0], "id,title,author,opened,merged,hours,comments,rounds,url");
+        assert_eq!(lines[1], "42,\"Panier, \"\"remise\"\"\",Alex Martin,2026-11-09T10:00:00+00:00,2026-11-11T10:00:00+00:00,48.0,1,1,https://bitbucket.org/acme/boutique/pull-requests/42");
+        assert_eq!(lines[2], "43,\"'=HYPERLINK(\"\"x\"\")\",'-Léa,,,2.5,,,", "a cell that starts like a formula is kept as text");
+        assert_eq!(csv(&[]), "id,title,author,opened,merged,hours,comments,rounds,url\n");
     }
 }

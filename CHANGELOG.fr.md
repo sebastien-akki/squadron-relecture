@@ -1,3 +1,15 @@
+## 0.2.0 · 2026-12-09
+
+- Le panneau suit le design de Squadron : la dette et les allers-retours sur une seule page dense, le projet Jira et l’étiquette derrière Modifier, des états vide, chargement et erreur, et des raccourcis clavier (/ J K X ↵ R M Échap).
+- Dette : Ouverts, Fermés et Tous avec leur nombre, un filtre, le tri par colonne et la PR de chaque ticket.
+- Sélectionnez des tickets de dette, puis Demander à l’agent de corriger met la demande dans votre message à l’agent.
+- Allers-retours : Toutes ensemble ou Avant / après, une synthèse avec la médiane, la moyenne dessous et l’évolution, et l’export CSV de la mesure.
+- Ajouter un compte Jira et Ajouter un compte Bitbucket ouvrent le formulaire du compte depuis le panneau.
+- relecture_dette relie le ticket au fil de relecture d’où vient la remarque, et propose une réponse à poster sur le fil.
+- Pré-relire ma branche applique le prompt de relecture réglé dans Squadron pour le projet, celui de sa relecture des PR.
+- Le panneau parle la langue de Squadron à partir de Squadron 0.86, celle du système avant ; les textes envoyés à l’agent restent en anglais.
+- Nécessite Squadron 0.75.0 ou plus récent.
+
 ## 0.1.0 · 2026-12-01
 
 - Première version : l’outil relecture_dette permet à un agent d’accepter une remarque de relecture comme dette, avec un ticket Jira portant l’étiquette de dette du projet et le lien de la PR.
