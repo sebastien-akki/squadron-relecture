@@ -1,3 +1,7 @@
+## 0.3.1 · 2026-12-11
+
+- Mêmes fonctions, construite avec l’API publiée pour toutes les extensions (1.32.0) plutôt que celle du dépôt de Squadron.
+
 ## 0.3.0 · 2026-12-09
 
 - Suit la langue de Squadron (Réglages › Préférences) partout, y compris dans les tickets Jira que relecture_dette écrit avant toute ouverture du panneau, et change dès que vous la modifiez.

@@ -1,3 +1,7 @@
+## 0.3.1 · 2026-12-11
+
+- Same features, built against the extension API published for every extension (1.32.0) rather than Squadron's own repository.
+
 ## 0.3.0 · 2026-12-09
 
 - Follows Squadron's language (Settings › Preferences) everywhere, including the Jira tickets relecture_dette writes before the panel was ever opened, and switches as soon as you change it.
